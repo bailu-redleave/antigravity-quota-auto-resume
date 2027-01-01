@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quota Auto-Resume</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      --bg: var(--background, #0b1120);
+      --fg: var(--foreground, #f1f5f9);
+      --card: rgba(255, 255, 255, 0.045);
+      --border: rgba(255, 255, 255, 0.12);
+      --muted: #94a3b8;
+      --green: #10b981;
+      --yellow: #f59e0b;
+      --red: #ef4444;
+      --blue: #38bdf8;
+      --purple: #c084fc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      padding: 12px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 99px; }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      gap: 8px;
+    }
+    .title-wrap { display: flex; align-items: center; gap: 7px; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+      animation: pulse 2.2s infinite;
+    }
+    .dot.wait { background: var(--yellow); box-shadow: 0 0 8px rgba(245, 158, 11, 0.7); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .title { font-size: 15px; font-weight: 700; color: #fff; }
+    .btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      color: #f8fafc;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.16); }
+    .btn-add {
+      width: 100%;
+      padding: 11px 14px;
+      border: none;
+      border-radius: 10px;
+      background: linear-gradient(90deg, #10b981, #0284c7);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-bottom: 12px;
+      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.22);
+    }
+    .btn-add:hover { opacity: 0.92; }
+    .btn-ball {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+    .btn-sm { padding: 3px 8px; font-size: 11.5px; }
+    .btn-green { background: rgba(16, 185, 129, 0.2); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+    .btn-warn { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+    .btn-blue { background: rgba(56, 189, 248, 0.2); border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px;
+      margin-bottom: 10px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .card-title { font-size: 12.5px; font-weight: 700; color: #f8fafc; }
+    .sub { font-size: 11.5px; color: var(--muted); }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-green { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .pill-yellow { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .pill-blue { background: rgba(56, 189, 248, 0.2); color: #38bdf8; }
+    .pill-red { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .pill-muted { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+
+    .dual-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+    .win-box {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 7px 9px;
+    }
+    .win-row { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; }
+    .bar-bg { height: 5px; background: rgba(255, 255, 255, 0.12); border-radius: 999px; overflow: hidden; margin: 5px 0; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+
+    .item {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      margin-bottom: 8px;
+      background: rgba(255, 255, 255, 0.025);
+    }
+    .item:last-child { margin-bottom: 0; }
+    .item.selectable { cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+    .item.selectable:hover { border-color: rgba(56, 189, 248, 0.5); }
+    .item.selected { border-color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+    .row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .warn-box {
+      margin-top: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      color: #fde68a;
+      font-size: 11.5px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+    .field label { font-size: 11.5px; color: var(--muted); }
+    .field input, .field select, .field textarea {
+      width: 100%;
+      background: rgba(0, 0, 0, 0.38);
+      border: 1px solid var(--border);
+      color: #f8fafc;
+      border-radius: 7px;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      font-family: inherit;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      outline: none;
+      border-color: var(--blue);
+    }
+    .field textarea { min-height: 54px; resize: vertical; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .conv-scroll { max-height: 220px; overflow-y: auto; margin-bottom: 10px; }
+    details summary { cursor: pointer; font-weight: 700; font-size: 12px; color: #cbd5e1; list-style: none; }
+    .log-item { padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 11.5px; }
+    .log-item:last-child { border-bottom: none; }
+    .toast {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #e0f2fe;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title-wrap">
+      <span id="live-dot" class="dot"></span>
+      <span class="title">配额自动续跑</span>
+      <span class="pill pill-blue">5h + 周</span>
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button id="btn-open-ball" class="btn btn-sm btn-ball" type="button">⚪ 桌面悬浮球</button>
+      <button id="btn-refresh" class="btn btn-sm" type="button">刷新</button>
+    </div>
+  </div>
+
+  <div id="quota-box" class="card">正在加载双窗口配额...</div>
+
+  <div id="home-view">
+    <button id="btn-show-add" class="btn-add" type="button">＋ 添加需要长期监控的对话</button>
+    <div id="task-box" class="card">加载中...</div>
+
+    <details class="card">
+      <summary>⚙ 默认策略与最近运行日志</summary>
+      <div style="margin-top:10px;">
+        <div class="grid-3">
+          <div class="field"><label>默认 5h%</label><input id="set-min5h" type="number" min="0" max="100" value="20"></div>
+          <div class="field"><label>默认 周%</label><input id="set-minw" type="number" min="0" max="100" value="5"></div>
+          <div class="field"><label>巡检秒数</label><input id="set-poll" type="number" min="10" max="600" value="30"></div>
+        </div>
+        <div class="field" id="ball-setting-row">
+          <label style="color:#e2e8f0;cursor:pointer;">
+            <input id="set-ball" type="checkbox" checked style="width:auto;margin-right:6px;">
+            Antigravity 启动时自动显示桌面悬浮球（Windows）
+          </label>
+        </div>
+        <button id="btn-save-set" class="btn btn-blue btn-sm" style="margin-bottom:10px;" type="button">保存默认设置</button>
+        <div id="logs-box"></div>
+      </div>
+    </details>
+  </div>
+
+  <div id="add-view" style="display:none;">
+    <div class="card">
+      <div class="card-head">
+        <button id="btn-back" class="btn btn-sm" type="button">← 返回</button>
+        <span id="add-title" class="card-title">选择要长期监控的对话</span>
+        <button id="btn-reload-convs" class="btn btn-sm" type="button">刷新列表</button>
+      </div>
+
+      <div id="picker-wrap">
+        <div class="field">
+          <input id="conv-search" placeholder="输入关键词搜索对话标题...">
+        </div>
+        <div id="conv-list" class="conv-scroll"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>校验模型池</label>
+          <select id="add-group"></select>
+        </div>
+        <div class="field">
+          <label>双窗口恢复阈值 (5h% / 周%)</label>
+          <div class="grid-2">
+            <input id="add-min5h" type="number" min="0" max="100" value="20" title="5小时窗口最低剩余%">
+            <input id="add-minw" type="number" min="0" max="100" value="5" title="每周窗口最低剩余%">
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label style="color:#fde68a;cursor:pointer;">
+          <input id="add-wait" type="checkbox" style="width:auto;margin-right:6px;">
+          该对话已因额度停住（勾上后，等双窗口恢复立即唤醒它）
+        </label>
+      </div>
+
+      <div class="field">
+        <label>额度恢复后自动发送的继续指令</label>
+        <textarea id="add-prompt">配额已恢复充足，请检查当前任务进度并从中断处继续完成剩余工作；全部完成后请提醒我关闭监控。</textarea>
+      </div>
+
+      <button id="btn-confirm-add" class="btn-add" style="margin-bottom:0;" type="button">✓ 确认添加到长期监控</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const apiFetch = (url, opts) => {
+      const fn = window.sidecar?.fetch ? window.sidecar.fetch.bind(window.sidecar) : fetch;
+      return fn(url, opts);
+    };
+
+    let state = null;
+    let selectedConvId = null;
+    let selectedConvTitle = '';
+    let editMode = false;
+    let view = 'home';
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = 'none'; }, 3000);
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function barColor(pct) {
+      if (pct <= 15) return 'var(--red)';
+      if (pct <= 35) return 'var(--yellow)';
+      return 'var(--green)';
+    }
+
+    function fmtCountdown(iso) {
+      if (!iso) return '满额';
+      const diff = Date.parse(iso) - Date.now();
+      if (!Number.isFinite(diff)) return '未知';
+      if (diff <= 0) return '即将重置';
+      const s = Math.floor(diff / 1000);
+      const d = Math.floor(s / 86400);
+      const h = Math.floor((s % 86400) / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = s % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return d > 0 ? `${d}天${h}时${m}分` : `${pad(h)}:${pad(m)}:${pad(sec)}`;
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    async function postJson(url, body) {
+      const res = await apiFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+      return await res.json();
+    }
+
+    function renderQuota() {
+      const groups = state?.quota?.groups || [];
+      if (state?.platform && state.platform !== 'win32') {
+        $('btn-open-ball').style.display = 'none';
+        $('ball-setting-row').style.display = 'none';
+      }
+      const waiting = (state?.tasks || []).some((t) => t.status === 'waiting_quota');
+      $('live-dot').classList.toggle('wait', waiting);
+
+      if (!groups.length) {
+        $('quota-box').innerHTML = `<div class="sub">暂未获取到双窗口配额</div>`;
+        return;
+      }
+      const html = groups.map((g) => {
+        const name = /Gemini/i.test(g.displayName) ? 'Gemini 模型池' : /Claude|GPT/i.test(g.displayName) ? 'Claude / GPT 模型池' : g.displayName;
+        const box = (label, color, b) => {
+          const pct = b?.present ? b.remainingPct : 100;
+          return `
+            <div class="win-box">
+              <div class="win-row"><span style="color:${color}">${label}</span><span style="color:${barColor(pct)}">${pct.toFixed(1)}%</span></div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${pct}%;background:${barColor(pct)}"></div></div>
+              <div class="sub" data-cd="${esc(b?.resetTime || '')}">重置: ${fmtCountdown(b?.resetTime)}</div>
+            </div>
+          `;
+        };
+        return `
+          <div style="margin-bottom:8px;">
+            <div style="font-size:12px;font-weight:700;color:#e2e8f0;">${esc(name)}</div>
+            <div class="dual-grid">
+              ${box('5h 窗口', 'var(--blue)', g.bucket5h)}
+              ${box('周窗口', 'var(--purple)', g.bucketWeekly)}
+            </div>
+          </div>
+        `;
+      }).join('');
+      $('quota-box').innerHTML = html;
+    }
+
+    function statusPill(st) {
+      const m = {
+        armed: ['pill-green', '长期监控中'],
+        waiting_quota: ['pill-yellow', '等双窗口恢复'],
+        completed: ['pill-muted', '已完成'],
+        paused: ['pill-muted', '已暂停'],
+        failed: ['pill-red', '异常'],
+      };
+      const [c, t] = m[st] || ['pill-muted', st];
+      return `<span class="pill ${c}">${t}</span>`;
+    }
+
+    function renderTasks() {
+      const tasks = state?.tasks || [];
+      if (!tasks.length) {
+        $('task-box').innerHTML = `
+          <div class="card-head"><span class="card-title">已添加的监控对话 (0)</span></div>
+          <div class="sub">还没有添加对话。点击上方绿色「＋ 添加需要长期监控的对话」选中你想长期盯着的对话即可。</div>
+        `;
+        return;
+      }
+      const rows = tasks.map((t) => `
+        <div class="item">
+          <div class="row-between">
+            <strong style="color:#fff;word-break:break-word;">${esc(t.title || t.conversationId)}</strong>
+            ${statusPill(t.status)}
+          </div>
+          <div class="sub" style="margin-top:4px;">
+            条件: 5h≥${t.min5hPct}% 且 周≥${t.minWeeklyPct}% · 已续跑 ${t.resumeCount}/${t.maxResumes} 次
+          </div>
+          ${t.blockedReason ? `<div class="warn-box">⏳ ${esc(t.blockedReason)}</div>` : ''}
+          <div class="actions">
+            <button class="btn btn-sm btn-blue" data-act="resume-now" data-cid="${esc(t.conversationId)}" type="button">立即续跑</button>
+            ${t.status !== 'waiting_quota' ? `<button class="btn btn-sm btn-warn" data-act="wait" data-cid="${esc(t.conversationId)}" type="button">等恢复</button>` : ''}
+            <button class="btn btn-sm" data-edit-cid="${esc(t.conversationId)}" type="button">编辑</button>
+            ${t.status === 'paused' || t.status === 'completed' || t.status === 'failed'
+              ? `<button class="btn btn-sm btn-green" data-act="arm" data-cid="${esc(t.conversationId)}" type="button">恢复监控</button>`
+              : `<button class="btn btn-sm" data-act="pause" data-cid="${esc(t.conversationId)}" type="button">暂停</button>`}
+            <button class="btn btn-sm btn-danger" data-act="remove" data-cid="${esc(t.conversationId)}" type="button">移除</button>
+          </div>
+        </div>
+      `).join('');
+      $('task-box').innerHTML = `<div class="card-head"><span class="card-title">已添加的监控对话 (${tasks.length})</span><span class="sub">仅监控你手动添加的对话</span></div>${rows}`;
+    }
+
+    function renderSettingsAndLogs() {
+      const s = state?.settings;
+      if (s) {
+        $('set-min5h').value = s.defaultMin5hPct ?? 20;
+        $('set-minw').value = s.defaultMinWeeklyPct ?? 5;
+        $('set-poll').value = s.pollIntervalSec ?? 30;
+        $('set-ball').checked = s.floatingBallEnabled !== false;
+      }
+      const logs = (state?.history || []).slice(0, 15);
+      $('logs-box').innerHTML = logs.length
+        ? logs.map((h) => `<div class="log-item"><span style="color:var(--blue);font-weight:600;">${esc(h.event)}</span> <span class="sub">${fmtTime(h.time)}</span><div style="color:#e2e8f0;">${esc(h.detail)}</div></div>`).join('')
+        : '<div class="sub">暂无运行日志</div>';
+    }
+
+    function populateGroupSelect(prefer) {
+      const sel = $('add-group');
+      const prevVal = prefer || sel.value || 'auto';
+      const groups = state?.quota?.groups || [];
+      sel.innerHTML = [
+        `<option value="auto">自动识别（推荐）</option>`,
+        ...groups.map((g) => `<option value="${esc(g.displayName)}">${esc(g.displayName)}</option>`),
+        `<option value="all">全部模型池同时达标</option>`,
+      ].join('');
+      sel.value = prevVal;
+    }
+
+    function renderConvPicker() {
+      if (editMode) return;
+      populateGroupSelect();
+      const kw = ($('conv-search').value || '').trim().toLowerCase();
+      const convs = (state?.conversations || []).filter((c) => !kw || (c.title || '').toLowerCase().includes(kw) || c.id.toLowerCase().includes(kw));
+      if (!convs.length) {
+        $('conv-list').innerHTML = `<div class="sub">没有匹配的对话</div>`;
+        return;
+      }
+      $('conv-list').innerHTML = convs.map((c) => {
+        const isSel = selectedConvId === c.id;
+        const badge = isSel
+          ? '<span class="pill pill-blue">✓ 已选中</span>'
+          : c.managedStatus
+            ? '<span class="pill pill-green">已在监控</span>'
+            : c.runState === 'RUN_STATE_RUNNING'
+              ? '<span class="pill pill-blue">● 运行中</span>'
+              : '<span class="pill pill-muted">空闲</span>';
+        return `
+          <div class="item selectable ${isSel ? 'selected' : ''}" data-pick-id="${esc(c.id)}" data-pick-title="${esc(c.title)}">
+            <div class="row-between">
+              <strong style="color:#fff;word-break:break-word;">${esc(c.title)}</strong>
+              ${badge}
+            </div>
+            <div class="sub">更新于 ${fmtTime(c.updateTime)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function load() {
+      const res = await apiFetch('/api/dashboard', { method: 'GET' });
+      state = await res.json();
+      renderQuota();
+      renderTasks();
+      renderSettingsAndLogs();
+      if (view === 'add') renderConvPicker();
+    }
+
+    $('btn-open-ball').addEventListener('click', async () => {
+      const r = await postJson('/api/ball/open', {});
+      toast(r.ok ? '已唤起桌面悬浮球（请看屏幕右下角）' : `启动失败: ${r.error}`);
+    });
+
+    $('btn-refresh').addEventListener('click', async () => {
+      await postJson('/api/poll-now', {});
+      await load();
+      toast('已刷新双窗口配额与对话列表');
+    });
+
+    $('btn-show-add').addEventListener('click', async () => {
+      editMode = false;
+      $('add-title').textContent = '选择要长期监控的对话';
+      $('picker-wrap').style.display = 'block';
+      $('btn-reload-convs').style.display = 'inline-block';
+      $('btn-confirm-add').textContent = '✓ 确认添加到长期监控';
+      selectedConvId = state?.currentConversationId || null;
+      const curConv = (state?.conversations || []).find((c) => c.id === selectedConvId);
+      selectedConvTitle = curConv?.title || '';
+      $('add-min5h').value = state?.settings?.defaultMin5hPct ?? 20;
+      $('add-minw').value = state?.settings?.defaultMinWeeklyPct ?? 5;
+      $('add-prompt').value = state?.settings?.defaultResumePrompt || $('add-prompt').value;
+      $('add-wait').checked = false;
+      view = 'add';
+      $('home-view').style.display = 'none';
+      $('add-view').style.display = 'block';
+      await load();
+    });
+
+    $('btn-back').addEventListener('click', () => {
+      view = 'home';
+      $('add-view').style.display = 'none';
+      $('home-view').style.display = 'block';
+    });
+
+    $('btn-reload-convs').addEventListener('click', () => load());
+    $('conv-search').addEventListener('input', () => renderConvPicker());
+
+    $('conv-list').addEventListener('click', (e) => {
+      const el = e.target.closest('[data-pick-id]');
+      if (!el) return;
+      selectedConvId = el.dataset.pickId;
+      selectedConvTitle = el.dataset.pickTitle || '';
+      renderConvPicker();
+    });
+
+    $('btn-confirm-add').addEventListener('click', async () => {
+      if (!selectedConvId) { toast('请先点选一个需要监控的对话！'); return; }
+      const r = await postJson('/api/tasks/upsert', {
+        conversationId: selectedConvId,
+        title: selectedConvTitle,
+        modelGroup: $('add-group').value,
+        min5hPct: Number($('add-min5h').value),
+        minWeeklyPct: Number($('add-minw').value),
+        startWaiting: $('add-wait').checked,
+        resumePrompt: $('add-prompt').value,
+      });
+      if (r.ok) {
+        toast(`${editMode ? '已更新' : '已添加'}「${selectedConvTitle || selectedConvId}」`);
+        view = 'home';
+        $('add-view').style.display = 'none';
+        $('home-view').style.display = 'block';
+        await load();
+      } else {
+        toast(`保存失败: ${r.error}`);
+      }
+    });
+
+    $('btn-save-set').addEventListener('click', async () => {
+      const r = await postJson('/api/settings', {
+        defaultMin5hPct: Number($('set-min5h').value),
+        defaultMinWeeklyPct: Number($('set-minw').value),
+        pollIntervalSec: Number($('set-poll').value),
+        floatingBallEnabled: $('set-ball').checked,
+      });
+      toast(r.ok ? '默认设置已保存' : `失败: ${r.error}`);
+      await load();
+    });
+
+    $('task-box').addEventListener('click', async (e) => {
+      const editBtn = e.target.closest('button[data-edit-cid]');
+      if (editBtn) {
+        const t = (state?.tasks || []).find((x) => x.conversationId === editBtn.dataset.editCid);
+        if (!t) return;
+        editMode = true;
+        selectedConvId = t.conversationId;
+        selectedConvTitle = t.title || t.conversationId;
+        $('add-title').textContent = '编辑监控规则';
+        $('picker-wrap').style.display = 'none';
+        $('btn-reload-convs').style.display = 'none';
+        $('btn-confirm-add').textContent = '✓ 保存监控规则';
+        populateGroupSelect(t.modelGroup);
+        $('add-min5h').value = t.min5hPct;
+        $('add-minw').value = t.minWeeklyPct;
+        $('add-wait').checked = t.status === 'waiting_quota';
+        $('add-prompt').value = t.resumePrompt;
+        view = 'add';
+        $('home-view').style.display = 'none';
+        $('add-view').style.display = 'block';
+        return;
+      }
+
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const r = await postJson('/api/tasks/action', {
+        conversationId: btn.dataset.cid,
+        action: btn.dataset.act,
+        bypassQuotaCheck: false,
+      });
+      if (btn.dataset.act === 'resume-now') {
+        toast(r.ok ? `已唤醒对话继续执行` : `未唤醒: ${r.reason || r.error}`);
+      } else {
+        toast(r.ok ? '操作已完成' : `失败: ${r.error}`);
+      }
+      await load();
+    });
+
+    setInterval(() => {
+      document.querySelectorAll('[data-cd]').forEach((el) => {
+        el.textContent = '重置: ' + fmtCountdown(el.getAttribute('data-cd'));
+      });
+    }, 1000);
+    setInterval(() => { if (view === 'home') load(); }, 15000);
+
+    load();
+  </script>
+</body>
+</html>

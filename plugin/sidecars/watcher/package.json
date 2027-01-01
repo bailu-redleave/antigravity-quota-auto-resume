@@ -1,0 +1,6 @@
+{
+  "name": "quota_auto_resume_watcher",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Background dual-window (5h + weekly) quota watcher and cross-conversation auto-resume sidecar"
+}

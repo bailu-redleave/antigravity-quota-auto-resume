@@ -1,0 +1,21 @@
+{
+  "command": "node",
+  "args": ["main.mjs"],
+  "restart_policy": "always",
+  "display_name": "Quota Auto-Resume",
+  "description": "监控 5 小时与每周双窗口配额，在长任务因额度触底中断后，待双窗口恢复充足自动唤醒任意普通交互对话继续执行。",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": true
+  },
+  "ui_config": {
+    "display_name": "Quota Auto-Resume",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Quota Auto-Resume"
+      }
+    ]
+  }
+}

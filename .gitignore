@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+state.json
+quota_cache.json
+ball_bridge.json
+ball_pos.json
